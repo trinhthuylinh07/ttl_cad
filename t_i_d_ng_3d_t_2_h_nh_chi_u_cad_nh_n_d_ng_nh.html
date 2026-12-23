@@ -1,0 +1,2050 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CAD 3D — Tái Dựng Mô Hình Từ 2 Hình Chiếu</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Inter & JetBrains Mono Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Three.js (r128) & OrbitControls via CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    /* Tùy chỉnh thanh cuộn và lưới kỹ thuật CAD */
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    .cad-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .dark .cad-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    canvas.view-canvas {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased min-h-screen flex flex-col overflow-x-hidden transition-colors duration-200">
+
+  <!-- Toast thông báo (thay thế alert) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Header CAD -->
+  <header class="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-sky-600 dark:bg-sky-500 flex items-center justify-center text-white shadow-sm shrink-0">
+          <!-- Icon khối trục đo -->
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L3 7l9 5 9-5-9-5z" />
+            <path d="M3 17l9 5 9-5" />
+            <path d="M3 12l9 5 9-5" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight truncate">
+            CAD 3D · Tái Dựng Từ 2 Hình Chiếu
+          </h1>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
+            Back-Projection Voxel &amp; Hình chiếu trục đo vuông góc
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-verify-views" type="button"
+          class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <path d="M14 17h7M17.5 14v7" />
+          </svg>
+          <span>Đối chiếu 3 hình chiếu</span>
+        </button>
+
+        <button id="btn-export-stl" type="button"
+          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Xuất STL</span>
+        </button>
+
+        <button id="btn-theme" type="button" aria-label="Chuyển giao diện sáng/tối"
+          class="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition">
+          <!-- Sun / Moon -->
+          <svg id="icon-sun" class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5" />
+            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+          </svg>
+          <svg id="icon-moon" class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Thanh điều khiển chính -->
+  <section class="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <!-- Nhóm 1: Chế độ 2 hình chiếu + Kích thước lưới -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div class="inline-flex rounded-lg p-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <button id="mode-fb" type="button" data-mode="FB"
+            class="mode-btn px-2.5 py-1 text-xs font-medium rounded-md bg-white dark:bg-slate-700 text-sky-700 dark:text-sky-300 shadow-sm transition">
+            Đứng + Bằng
+          </button>
+          <button id="mode-fs" type="button" data-mode="FS"
+            class="mode-btn px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition">
+            Đứng + Cạnh
+          </button>
+        </div>
+
+        <label class="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+          <span class="font-medium">Lưới:</span>
+          <select id="grid-size"
+            class="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs font-mono font-medium focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <option value="4">4 × 4 × 4</option>
+            <option value="6" selected>6 × 6 × 6</option>
+            <option value="8">8 × 8 × 8</option>
+          </select>
+        </label>
+
+        <!-- Mẫu có sẵn -->
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="text-[11px] text-slate-400 dark:text-slate-500 mr-0.5 hidden md:inline">Mẫu:</span>
+          <button type="button" data-preset="L"
+            class="preset-btn px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition">
+            Chữ L
+          </button>
+          <button type="button" data-preset="STAIRS"
+            class="preset-btn px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition">
+            Bậc thang
+          </button>
+          <button type="button" data-preset="SLOT"
+            class="preset-btn px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition">
+            Rãnh xuyên
+          </button>
+          <button type="button" data-preset="ARCH"
+            class="preset-btn px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 hover:border-sky-400 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition">
+            Cầu vòm
+          </button>
+        </div>
+      </div>
+
+      <!-- Nhóm 2: Thao tác lưới & Camera -->
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button id="btn-clear" type="button"
+          class="px-2.5 py-1 text-xs font-medium rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition">
+          Xóa
+        </button>
+
+        <button id="btn-invert" type="button"
+          class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          Đảo chiều
+        </button>
+
+        <button id="btn-camera-mode" type="button"
+          class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 transition flex items-center gap-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="camera-mode-label">Trục đo (Ortho)</span>
+        </button>
+
+        <button id="btn-edges" type="button"
+          class="px-2.5 py-1 text-xs font-medium rounded-lg border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 transition">
+          Lưới cạnh: Bật
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Nội dung chính: Trái (2D Canvas) - Phải (3D Three.js) -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+
+    <!-- Cột trái: Khu vực vẽ 2D + Thống kê & Cảnh báo đa trị -->
+    <div class="lg:col-span-5 flex flex-col gap-3">
+      <!-- Card vẽ 2 hình chiếu -->
+      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden flex flex-col">
+        <div class="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Vẽ 2 Hình Chiếu Vuông Góc
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] font-mono">
+            <span class="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-semibold">X</span>
+            <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">Y</span>
+            <span class="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-semibold">Z</span>
+          </div>
+        </div>
+
+        <div class="p-3 sm:p-4 cad-grid-bg flex flex-col gap-4">
+          <!-- Hình chiếu đứng (X ngang, Y dọc) -->
+          <div class="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white/95 dark:bg-slate-900/95 p-2.5 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 px-1">
+              <div class="flex items-center gap-2">
+                <span class="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
+                  FRONT
+                </span>
+                <span class="text-xs font-semibold">Hình chiếu đứng</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-photo-target="front" data-capture="camera"
+                  class="photo-trigger px-2 py-0.5 text-[11px] font-medium rounded-md border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition">
+                  Chụp ảnh
+                </button>
+                <button type="button" data-photo-target="front" data-capture="gallery"
+                  class="photo-trigger px-2 py-0.5 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+                  Tải ảnh
+                </button>
+                <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 hidden sm:inline">
+                  <strong class="text-rose-500">X</strong>·<strong class="text-emerald-500">Y</strong>
+                </span>
+              </div>
+            </div>
+            <div class="w-full aspect-square max-h-[260px] mx-auto">
+              <canvas id="canvas-front" class="view-canvas w-full h-full rounded-md cursor-crosshair"></canvas>
+            </div>
+          </div>
+
+          <!-- Hình chiếu thứ 2: Bằng (X ngang, Z dọc) hoặc Cạnh (Z ngang, Y dọc) -->
+          <div class="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white/95 dark:bg-slate-900/95 p-2.5 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 px-1">
+              <div class="flex items-center gap-2">
+                <span id="second-view-badge" class="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300">
+                  TOP
+                </span>
+                <span id="second-view-title" class="text-xs font-semibold">Hình chiếu bằng</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-photo-target="second" data-capture="camera"
+                  class="photo-trigger px-2 py-0.5 text-[11px] font-medium rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition">
+                  Chụp ảnh
+                </button>
+                <button type="button" data-photo-target="second" data-capture="gallery"
+                  class="photo-trigger px-2 py-0.5 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+                  Tải ảnh
+                </button>
+                <span id="second-view-axes" class="text-[11px] font-mono text-slate-500 dark:text-slate-400 hidden sm:inline">
+                  <strong class="text-rose-500">X</strong>·<strong class="text-sky-500">Z</strong>
+                </span>
+              </div>
+            </div>
+            <div class="w-full aspect-square max-h-[260px] mx-auto">
+              <canvas id="canvas-second" class="view-canvas w-full h-full rounded-md cursor-crosshair"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
+          <span>Click hoặc kéo chuột trái để tô · Chuột phải (hoặc Alt+Click) để xóa</span>
+          <span id="hover-coord" class="font-mono text-slate-700 dark:text-slate-300">—</span>
+        </div>
+      </div>
+
+      <!-- Card thống kê & cảnh báo đa trị -->
+      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm flex flex-col gap-2.5">
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-lg bg-slate-50 dark:bg-slate-800/80 p-2 border border-slate-100 dark:border-slate-700/60">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Số Voxel 3D</div>
+            <div id="stat-voxels" class="text-lg font-mono font-bold text-sky-600 dark:text-sky-400">0</div>
+          </div>
+          <div class="rounded-lg bg-slate-50 dark:bg-slate-800/80 p-2 border border-slate-100 dark:border-slate-700/60">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Độ phủ lưới</div>
+            <div id="stat-coverage" class="text-lg font-mono font-bold text-slate-700 dark:text-slate-200">0%</div>
+          </div>
+          <div class="rounded-lg bg-slate-50 dark:bg-slate-800/80 p-2 border border-slate-100 dark:border-slate-700/60">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Trạng thái</div>
+            <div id="stat-ambiguity" class="text-xs font-semibold mt-1.5 text-emerald-600 dark:text-emerald-400">Đơn trị</div>
+          </div>
+        </div>
+
+        <div id="ambiguity-alert" class="hidden rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+          <strong class="font-semibold">Cảnh báo đa trị (Ambiguity):</strong>
+          <span id="ambiguity-text"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cột phải: Khung nhìn 3D Three.js -->
+    <div class="lg:col-span-7 flex flex-col">
+      <div class="flex-1 min-h-[420px] sm:min-h-[540px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden flex flex-col relative">
+        <div class="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 z-10 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xs">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Không Gian 3D · Hình Chiếu Trục Đo
+            </span>
+            <span id="voxel-badge" class="px-2 py-0.5 text-[11px] font-mono rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
+              0 khối
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2 text-[11px]">
+            <label class="flex items-center gap-1 text-slate-500 dark:text-slate-400">
+              <span>Màu:</span>
+              <select id="color-mode" class="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 text-[11px]">
+                <option value="axis">Theo trục (CAD)</option>
+                <option value="height">Theo độ cao Y</option>
+                <option value="alloy">Kim loại kỹ thuật</option>
+              </select>
+            </label>
+            <button id="btn-reset-cam" type="button"
+              class="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition">
+              Đặt lại góc
+            </button>
+          </div>
+        </div>
+
+        <div id="three-container" class="flex-1 w-full relative cursor-grab active:cursor-grabbing"></div>
+
+        <!-- Chú thích trục 3D -->
+        <div class="absolute bottom-3 left-3 pointer-events-none flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 backdrop-blur-xs border border-slate-200/80 dark:border-slate-700/80 text-[11px] font-mono">
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-xs bg-rose-500 inline-block"></i>X (Rộng)</span>
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block"></i>Y (Cao)</span>
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-xs bg-sky-500 inline-block"></i>Z (Sâu)</span>
+        </div>
+
+        <div class="absolute bottom-3 right-3 pointer-events-none hidden sm:block px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 backdrop-blur-xs border border-slate-200/80 dark:border-slate-700/80 text-[11px] text-slate-500 dark:text-slate-400">
+          Kéo xoay · Cuộn thu/phóng · Chuột phải dịch chuyển
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modal đối chiếu 3 hình chiếu vuông góc -->
+  <div id="modal-verify" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+    <div class="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold">Đối Chiếu 3 Hình Chiếu Vuông Góc (Trích Xuất Từ Mô Hình 3D)</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            So sánh hình chiếu 3D thực tế với 2 hình chiếu đầu vào (ô viền nét đứt là vùng thiếu so với đầu vào)
+          </p>
+        </div>
+        <button id="btn-close-modal" type="button"
+          class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+          ✕
+        </button>
+      </div>
+      <div class="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 flex flex-col items-center">
+          <div class="text-xs font-semibold mb-2">Hình chiếu đứng (X–Y)</div>
+          <canvas id="verify-front" class="w-full aspect-square max-w-[190px] rounded-md"></canvas>
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 flex flex-col items-center">
+          <div class="text-xs font-semibold mb-2">Hình chiếu bằng (X–Z)</div>
+          <canvas id="verify-top" class="w-full aspect-square max-w-[190px] rounded-md"></canvas>
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 flex flex-col items-center">
+          <div class="text-xs font-semibold mb-2">Hình chiếu cạnh (Z–Y)</div>
+          <canvas id="verify-side" class="w-full aspect-square max-w-[190px] rounded-md"></canvas>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+        <button id="btn-close-modal-footer" type="button"
+          class="px-4 py-1.5 text-xs font-medium rounded-lg bg-sky-600 hover:bg-sky-700 text-white transition">
+          Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Input ẩn phục vụ chụp ảnh điện thoại & chọn từ thư viện -->
+  <input id="photo-input-camera" type="file" accept="image/*" capture="environment" class="hidden" />
+  <input id="photo-input-gallery" type="file" accept="image/*" class="hidden" />
+
+  <!-- Modal / Drawer Nhận dạng ảnh chụp (Perspective Warp + CV Pipeline + Grid Editor) -->
+  <div id="modal-photo" class="fixed inset-0 z-50 hidden items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+    <div class="w-full max-w-5xl my-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+      <!-- Header -->
+      <div class="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div>
+          <h2 id="photo-modal-title" class="text-sm sm:text-base font-semibold">Nhận Dạng Ảnh Chụp Hình Chiếu</h2>
+          <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+            Kéo 4 góc để căn chỉnh khung giấy, tinh chỉnh ngưỡng/bóng đổ, rồi chạm ô lưới để sửa nhanh trước khi áp dụng
+          </p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="photo-btn-retake-cam" type="button"
+            class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+            Chụp lại
+          </button>
+          <button id="photo-btn-reupload" type="button"
+            class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+            Ảnh khác
+          </button>
+          <button id="btn-close-photo-modal" type="button"
+            class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <div class="p-3 sm:p-5 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Cột trái: Ảnh gốc + 4 góc Homography -->
+        <div class="lg:col-span-5 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">1. Căn khung 4 góc (Homography)</span>
+            <button id="photo-btn-auto-corners" type="button"
+              class="px-2 py-1 text-[11px] font-medium rounded-md bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 transition">
+              Tự động căn khung
+            </button>
+          </div>
+          <div class="relative w-full aspect-square rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 overflow-hidden">
+            <canvas id="photo-warp-canvas" class="view-canvas w-full h-full block cursor-crosshair"></canvas>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">
+            Kéo 4 chấm tròn để ôm sát khung hình chiếu trên vở/giấy (hỗ trợ cả cảm ứng điện thoại).
+          </p>
+        </div>
+
+        <!-- Cột phải: Tham số CV + Xem trước 3 bước song song -->
+        <div class="lg:col-span-7 flex flex-col gap-3">
+          <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="photo-threshold" class="font-medium">Ngưỡng nhị phân</label>
+                <span id="photo-threshold-val" class="font-mono text-sky-600 dark:text-sky-400">128</span>
+              </div>
+              <input id="photo-threshold" type="range" min="20" max="235" value="128" class="w-full accent-sky-600" />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="photo-fill-ratio" class="font-medium">Độ nhạy lấp đầy ô</label>
+                <span id="photo-fill-ratio-val" class="font-mono text-sky-600 dark:text-sky-400">40%</span>
+              </div>
+              <input id="photo-fill-ratio" type="range" min="10" max="85" value="40" class="w-full accent-sky-600" />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="photo-shadow-radius" class="font-medium">Bù bóng/flash (bán kính)</label>
+                <span id="photo-shadow-radius-val" class="font-mono text-sky-600 dark:text-sky-400">12px</span>
+              </div>
+              <input id="photo-shadow-radius" type="range" min="0" max="28" value="12" class="w-full accent-sky-600" />
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="photo-otsu" type="checkbox" checked class="rounded accent-sky-600" />
+                <span>Tự động Otsu</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="photo-invert" type="checkbox" class="rounded accent-sky-600" />
+                <span>Đảo nền (nét sáng)</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="photo-edge-mode" type="checkbox" class="rounded accent-sky-600" />
+                <span>Lấy biên/contour</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="photo-morph" type="checkbox" checked class="rounded accent-sky-600" />
+                <span>Lọc nhiễu (Close/Open)</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Side-by-side preview: Warped -> Binary -> Quantized Grid -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-2 flex flex-col items-center">
+              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Ảnh đã nắn phẳng</span>
+              <canvas id="photo-preview-warped" class="w-full aspect-square rounded-md bg-slate-100 dark:bg-slate-950"></canvas>
+            </div>
+            <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-2 flex flex-col items-center">
+              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Nhị phân / Silhouette</span>
+              <canvas id="photo-preview-binary" class="w-full aspect-square rounded-md bg-slate-100 dark:bg-slate-950"></canvas>
+            </div>
+            <div class="rounded-xl border border-sky-200 dark:border-sky-800 p-2 flex flex-col items-center">
+              <span class="text-[11px] font-medium text-sky-700 dark:text-sky-300 mb-1.5">Lưới N×N (chạm sửa)</span>
+              <canvas id="photo-preview-grid" class="view-canvas w-full aspect-square rounded-md bg-slate-100 dark:bg-slate-950 cursor-pointer"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <span id="photo-status-text" class="text-xs text-slate-500 dark:text-slate-400">Sẵn sàng nhận dạng</span>
+        <div class="flex items-center gap-2">
+          <button id="photo-btn-cancel" type="button"
+            class="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+            Hủy
+          </button>
+          <button id="photo-btn-apply" type="button"
+            class="px-4 py-1.5 text-xs font-medium rounded-lg bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition">
+            Áp dụng vào hình chiếu
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. TRẠNG THÁI ỨNG DỤNG (STATE)
+      // =========================================================================
+      const state = {
+        mode: 'FB',          // 'FB' (Đứng + Bằng) | 'FS' (Đứng + Cạnh)
+        size: 6,             // Kích thước lưới N x N x N
+        front: [],           // [y][x] boolean (y: 0=dưới, size-1=trên)
+        second: [],          // FB: [z][x] boolean | FS: [y][z] boolean
+        voxels: new Set(),   // Tập hợp "x,y,z"
+        showEdges: true,
+        cameraMode: 'ortho', // 'ortho' (Trục đo) | 'persp' (Phối cảnh)
+        colorMode: 'axis',   // 'axis' | 'height' | 'alloy'
+        dark: false,
+      };
+
+      // Khởi tạo giao diện theo hệ thống
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        state.dark = true;
+        document.documentElement.classList.add('dark');
+      }
+
+      function createGrid(n, fill = false) {
+        return Array.from({ length: n }, () => Array(n).fill(fill));
+      }
+
+      // =========================================================================
+      // 2. MẪU HÌNH HỌC CÓ SẴN
+      // =========================================================================
+      function applyPreset(name) {
+        const n = state.size;
+        state.front = createGrid(n, false);
+        state.second = createGrid(n, false);
+
+        const mid = Math.floor(n / 2);
+        const t = Math.max(1, Math.floor(n / 3));
+
+        if (name === 'L') {
+          // Chữ L: chân rộng, cột đứng bên trái
+          for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) {
+              if (x < t || y < t) state.front[y][x] = true;
+            }
+          }
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              state.second[r][c] = true;
+            }
+          }
+        } else if (name === 'STAIRS') {
+          // Bậc thang 3 cấp
+          const steps = 3;
+          for (let x = 0; x < n; x++) {
+            const stepIdx = Math.min(steps - 1, Math.floor((x / n) * steps));
+            const h = Math.max(1, Math.round(((stepIdx + 1) / steps) * n));
+            for (let y = 0; y < h; y++) {
+              state.front[y][x] = true;
+            }
+          }
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              state.second[r][c] = true;
+            }
+          }
+        } else if (name === 'SLOT') {
+          // Khối đặc có rãnh xuyên ở giữa
+          for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) {
+              const isSlot = (x >= mid - 1 && x < mid + 1 && y >= t);
+              if (!isSlot) state.front[y][x] = true;
+            }
+          }
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              state.second[r][c] = true;
+            }
+          }
+        } else if (name === 'ARCH') {
+          // Cầu vòm
+          const cx = (n - 1) / 2;
+          const radius = n * 0.36;
+          for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) {
+              const dx = x - cx;
+              const hole = (y < n - t) && (Math.abs(dx) < radius * 0.65) && (y + Math.abs(dx) * 0.6 < n * 0.55);
+              if (!hole) state.front[y][x] = true;
+            }
+          }
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              state.second[r][c] = true;
+            }
+          }
+        }
+
+        reconstructAndRender();
+        showToast(`Đã áp dụng mẫu: ${name}`);
+      }
+
+      // =========================================================================
+      // 3. THUẬT TOÁN TÁI DỰNG 3D (BACK-PROJECTION / VOXEL INTERSECTION)
+      // =========================================================================
+      function reconstructVoxels() {
+        const n = state.size;
+        const next = new Set();
+
+        if (state.mode === 'FB') {
+          // Hình chiếu đứng (x, y) AND Hình chiếu bằng (x, z)
+          for (let x = 0; x < n; x++) {
+            for (let y = 0; y < n; y++) {
+              if (!state.front[y][x]) continue;
+              for (let z = 0; z < n; z++) {
+                if (state.second[z][x]) {
+                  next.add(`${x},${y},${z}`);
+                }
+              }
+            }
+          }
+        } else {
+          // Hình chiếu đứng (x, y) AND Hình chiếu cạnh (z, y)
+          for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) {
+              if (!state.front[y][x]) continue;
+              for (let z = 0; z < n; z++) {
+                if (state.second[y][z]) {
+                  next.add(`${x},${y},${z}`);
+                }
+              }
+            }
+          }
+        }
+
+        state.voxels = next;
+      }
+
+      // Trích xuất 3 hình chiếu từ tập voxel hiện tại
+      function extractProjectionsFromVoxels(voxelsSet, n) {
+        const front = createGrid(n, false);
+        const top = createGrid(n, false);
+        const side = createGrid(n, false);
+
+        voxelsSet.forEach((key) => {
+          const [x, y, z] = key.split(',').map(Number);
+          front[y][x] = true; // X ngang, Y dọc
+          top[z][x] = true;   // X ngang, Z dọc
+          side[y][z] = true;  // Z ngang, Y dọc
+        });
+
+        return { front, top, side };
+      }
+
+      // Phân tích tính đa trị (ambiguity)
+      function analyzeAmbiguity() {
+        const n = state.size;
+        const { front, top, side } = extractProjectionsFromVoxels(state.voxels, n);
+
+        // Kiểm tra xem có hàng/cột nào của 2 hình chiếu đầu vào bị thiếu (không có voxel nào chiếu tới)
+        let missingFront = 0;
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            if (state.front[y][x] && !front[y][x]) missingFront++;
+          }
+        }
+
+        let missingSecond = 0;
+        const refSecond = state.mode === 'FB' ? top : side;
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            if (state.second[r][c] && !refSecond[r][c]) missingSecond++;
+          }
+        }
+
+        const total = state.voxels.size;
+        const alertEl = document.getElementById('ambiguity-alert');
+        const textEl = document.getElementById('ambiguity-text');
+        const statusEl = document.getElementById('stat-ambiguity');
+
+        if (total === 0) {
+          alertEl.classList.add('hidden');
+          statusEl.textContent = 'Trống';
+          statusEl.className = 'text-xs font-semibold mt-1.5 text-slate-400';
+          return;
+        }
+
+        const reasons = [];
+        if (missingFront > 0 || missingSecond > 0) {
+          reasons.push(`có ${missingFront + missingSecond} ô đầu vào không giao nhau (mất thông tin chiếu).`);
+        }
+
+        // Đếm số lớp độ sâu trung bình trên các cột được tô để ước lượng khả năng đa trị
+        let multiDepthCount = 0;
+        let activeColumns = 0;
+
+        if (state.mode === 'FB') {
+          for (let x = 0; x < n; x++) {
+            for (let z = 0; z < n; z++) {
+              if (!state.second[z][x]) continue;
+              let depthY = 0;
+              for (let y = 0; y < n; y++) {
+                if (state.voxels.has(`${x},${y},${z}`)) depthY++;
+              }
+              if (depthY > 0) {
+                activeColumns++;
+                if (depthY > 1) multiDepthCount++;
+              }
+            }
+          }
+        } else {
+          for (let y = 0; y < n; y++) {
+            for (let z = 0; z < n; z++) {
+              if (!state.second[y][z]) continue;
+              let depthX = 0;
+              for (let x = 0; x < n; x++) {
+                if (state.voxels.has(`${x},${y},${z}`)) depthX++;
+              }
+              if (depthX > 0) {
+                activeColumns++;
+                if (depthX > 1) multiDepthCount++;
+              }
+            }
+          }
+        }
+
+        if (multiDepthCount > 0 && activeColumns > 1) {
+          reasons.push(`${multiDepthCount}/${activeColumns} tia giao có chiều sâu ≥ 2 ô — có thể tồn tại nhiều vật thể 3D (VD: rãnh/lỗ xuyên hoặc phần cắt rời) cho cùng 2 hình chiếu.`);
+        }
+
+        if (reasons.length > 0) {
+          alertEl.classList.remove('hidden');
+          textEl.textContent = ' ' + reasons.join(' ');
+          statusEl.textContent = 'Có thể đa trị';
+          statusEl.className = 'text-xs font-semibold mt-1.5 text-amber-600 dark:text-amber-400';
+        } else {
+          alertEl.classList.add('hidden');
+          statusEl.textContent = 'Đơn trị';
+          statusEl.className = 'text-xs font-semibold mt-1.5 text-emerald-600 dark:text-emerald-400';
+        }
+      }
+
+      // =========================================================================
+      // 4. VẼ CANVAS 2D TƯƠNG TÁC
+      // =========================================================================
+      function setupGridCanvas(canvasId, getGrid, labelConfig) {
+        const canvas = document.getElementById(canvasId);
+        const ctx = canvas.getContext('2d');
+        let isDrawing = false;
+        let drawValue = true;
+
+        function resizeCanvas() {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = window.devicePixelRatio || 1;
+          canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+          canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          render();
+        }
+
+        function getCellFromEvent(e) {
+          const rect = canvas.getBoundingClientRect();
+          const pad = 22;
+          const sizePx = Math.min(rect.width, rect.height) - pad * 2;
+          const offsetX = (rect.width - sizePx) / 2;
+          const offsetY = (rect.height - sizePx) / 2;
+
+          const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+          const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+          const px = clientX - rect.left - offsetX;
+          const py = clientY - rect.top - offsetY;
+
+          const n = state.size;
+          const cell = sizePx / n;
+          const col = Math.floor(px / cell);
+          const rowFromTop = Math.floor(py / cell);
+          const row = n - 1 - rowFromTop; // y=0 ở dưới cùng
+
+          if (col < 0 || col >= n || row < 0 || row >= n) return null;
+          return { row, col };
+        }
+
+        function applyAtEvent(e, forceErase = false) {
+          const cell = getCellFromEvent(e);
+          if (!cell) {
+            document.getElementById('hover-coord').textContent = '—';
+            return;
+          }
+          const grid = getGrid();
+          const { row, col } = cell;
+          document.getElementById('hover-coord').textContent =
+            `${labelConfig.name}: (${labelConfig.colAxis}=${col}, ${labelConfig.rowAxis}=${row})`;
+
+          if (!isDrawing) {
+            const current = grid[row][col];
+            drawValue = forceErase ? false : !current;
+            isDrawing = true;
+          }
+          if (grid[row][col] !== drawValue) {
+            grid[row][col] = drawValue;
+            reconstructAndRender();
+          }
+        }
+
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        canvas.addEventListener('mousedown', (e) => {
+          const erase = e.button === 2 || e.altKey;
+          isDrawing = false;
+          applyAtEvent(e, erase);
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!isDrawing) {
+            const cell = getCellFromEvent(e);
+            if (cell) {
+              document.getElementById('hover-coord').textContent =
+                `${labelConfig.name}: (${labelConfig.colAxis}=${cell.col}, ${labelConfig.rowAxis}=${cell.row})`;
+            }
+            return;
+          }
+          applyAtEvent(e, e.buttons === 2 || e.altKey);
+        });
+
+        window.addEventListener('mouseup', () => {
+          isDrawing = false;
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+          e.preventDefault();
+          isDrawing = false;
+          applyAtEvent(e, false);
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+          e.preventDefault();
+          applyAtEvent(e, false);
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', () => {
+          isDrawing = false;
+        });
+
+        function render() {
+          const rect = canvas.getBoundingClientRect();
+          const w = rect.width;
+          const h = rect.height;
+          if (w <= 0 || h <= 0) return;
+
+          const pad = 22;
+          const sizePx = Math.min(w, h) - pad * 2;
+          const offsetX = (w - sizePx) / 2;
+          const offsetY = (h - sizePx) / 2;
+          const n = state.size;
+          const cell = sizePx / n;
+          const grid = getGrid();
+
+          ctx.clearRect(0, 0, w, h);
+
+          // Nền lưới
+          ctx.fillStyle = state.dark ? '#0f172a' : '#f8fafc';
+          ctx.fillRect(offsetX, offsetY, sizePx, sizePx);
+
+          // Tô các ô
+          for (let row = 0; row < n; row++) {
+            for (let col = 0; col < n; col++) {
+              const rx = offsetX + col * cell;
+              const ry = offsetY + (n - 1 - row) * cell;
+              if (grid[row][col]) {
+                ctx.fillStyle = state.dark ? '#0284c7' : '#0ea5e9';
+                ctx.fillRect(rx + 1, ry + 1, cell - 2, cell - 2);
+              }
+              ctx.strokeStyle = state.dark ? 'rgba(148,163,184,0.22)' : 'rgba(100,116,139,0.28)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(rx, ry, cell, cell);
+            }
+          }
+
+          // Trục gióng X, Y, Z
+          ctx.font = '600 11px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          // Trục ngang (dưới)
+          ctx.fillStyle = labelConfig.colColor;
+          ctx.fillText(`${labelConfig.colAxis} →`, offsetX + sizePx / 2, offsetY + sizePx + 12);
+
+          // Trục dọc (trái)
+          ctx.save();
+          ctx.translate(offsetX - 13, offsetY + sizePx / 2);
+          ctx.rotate(-Math.PI / 2);
+          ctx.fillStyle = labelConfig.rowColor;
+          ctx.fillText(`${labelConfig.rowAxis} →`, 0, 0);
+          ctx.restore();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        return { render, resizeCanvas };
+      }
+
+      const frontCanvas = setupGridCanvas(
+        'canvas-front',
+        () => state.front,
+        { name: 'Đứng', colAxis: 'X', rowAxis: 'Y', colColor: '#f43f5e', rowColor: '#10b981' }
+      );
+
+      const secondCanvas = setupGridCanvas(
+        'canvas-second',
+        () => state.second,
+        {
+          get name() { return state.mode === 'FB' ? 'Bằng' : 'Cạnh'; },
+          get colAxis() { return state.mode === 'FB' ? 'X' : 'Z'; },
+          get rowAxis() { return state.mode === 'FB' ? 'Z' : 'Y'; },
+          get colColor() { return state.mode === 'FB' ? '#f43f5e' : '#0ea5e9'; },
+          get rowColor() { return state.mode === 'FB' ? '#0ea5e9' : '#10b981'; },
+        }
+      );
+
+      // =========================================================================
+      // 5. KHUNG NHÌN 3D THREE.JS (TRỤC ĐO / PHỐI CẢNH)
+      // =========================================================================
+      const threeContainer = document.getElementById('three-container');
+      const scene = new THREE.Scene();
+
+      let perspCamera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+      let orthoCamera = new THREE.OrthographicCamera(-8, 8, 8, -8, 0.1, 200);
+      let activeCamera = orthoCamera;
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      threeContainer.appendChild(renderer.domElement);
+
+      const controls = new THREE.OrbitControls(activeCamera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+
+      // Ánh sáng
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+      dirLight.position.set(12, 20, 14);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+      scene.add(dirLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.35);
+      rimLight.position.set(-14, 8, -12);
+      scene.add(rimLight);
+
+      const voxelGroup = new THREE.Group();
+      const helperGroup = new THREE.Group();
+      scene.add(voxelGroup);
+      scene.add(helperGroup);
+
+      function updateSceneTheme() {
+        scene.background = new THREE.Color(state.dark ? 0x0b1120 : 0xf1f5f9);
+        ambientLight.intensity = state.dark ? 0.72 : 0.65;
+      }
+
+      function resetCameraView() {
+        const dist = state.size * 2.15;
+        const pos = new THREE.Vector3(dist, dist * 0.92, dist);
+        perspCamera.position.copy(pos);
+        orthoCamera.position.copy(pos);
+
+        const center = new THREE.Vector3(0, 0, 0);
+        controls.target.copy(center);
+        controls.update();
+      }
+
+      function resizeThree() {
+        const w = threeContainer.clientWidth;
+        const h = Math.max(260, threeContainer.clientHeight);
+        const aspect = w / h;
+
+        perspCamera.aspect = aspect;
+        perspCamera.updateProjectionMatrix();
+
+        const frustum = state.size * 1.15;
+        orthoCamera.left = -frustum * aspect;
+        orthoCamera.right = frustum * aspect;
+        orthoCamera.top = frustum;
+        orthoCamera.bottom = -frustum;
+        orthoCamera.updateProjectionMatrix();
+
+        renderer.setSize(w, h);
+      }
+
+      function getVoxelColor(x, y, z) {
+        const n = state.size;
+        if (state.colorMode === 'height') {
+          const t = y / Math.max(1, n - 1);
+          const c = new THREE.Color().setHSL(0.58 - t * 0.45, 0.75, state.dark ? 0.56 : 0.5);
+          return c;
+        }
+        if (state.colorMode === 'alloy') {
+          return new THREE.Color(state.dark ? 0x94a3b8 : 0x64748b);
+        }
+        // Theo trục CAD: pha trộn nhẹ theo tọa độ
+        const base = new THREE.Color(state.dark ? 0x0ea5e9 : 0x0284c7);
+        base.offsetHSL((x - z) * 0.015, 0.05, (y / n - 0.5) * 0.12);
+        return base;
+      }
+
+      function rebuildVoxelMesh() {
+        while (voxelGroup.children.length > 0) {
+          const child = voxelGroup.children[0];
+          voxelGroup.remove(child);
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) child.material.dispose();
+        }
+        while (helperGroup.children.length > 0) {
+          const child = helperGroup.children[0];
+          helperGroup.remove(child);
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) child.material.dispose();
+        }
+
+        const n = state.size;
+        const half = n / 2;
+
+        // Lưới sàn tham chiếu
+        const gridHelper = new THREE.GridHelper(n, n, state.dark ? 0x334155 : 0xcbd5e1, state.dark ? 0x1e293b : 0xe2e8f0);
+        gridHelper.position.y = -half;
+        helperGroup.add(gridHelper);
+
+        // Trục tọa độ X (đỏ), Y (xanh lá), Z (xanh dương)
+        const axisLen = half + 1.4;
+        const axes = [
+          { dir: [1, 0, 0], color: 0xf43f5e, origin: [-half, -half, -half] },
+          { dir: [0, 1, 0], color: 0x10b981, origin: [-half, -half, -half] },
+          { dir: [0, 0, 1], color: 0x0ea5e9, origin: [-half, -half, -half] },
+        ];
+        axes.forEach((a) => {
+          const pts = [
+            new THREE.Vector3(...a.origin),
+            new THREE.Vector3(
+              a.origin[0] + a.dir[0] * axisLen,
+              a.origin[1] + a.dir[1] * axisLen,
+              a.origin[2] + a.dir[2] * axisLen
+            ),
+          ];
+          const geo = new THREE.BufferGeometry().setFromPoints(pts);
+          const mat = new THREE.LineBasicMaterial({ color: a.color });
+          helperGroup.add(new THREE.Line(geo, mat));
+        });
+
+        // Voxel meshes
+        const boxGeo = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+        const edgeGeo = new THREE.EdgesGeometry(boxGeo);
+        const edgeMat = new THREE.LineBasicMaterial({
+          color: state.dark ? 0xbae6fd : 0x0f172a,
+          transparent: true,
+          opacity: 0.45,
+        });
+
+        state.voxels.forEach((key) => {
+          const [x, y, z] = key.split(',').map(Number);
+          const mat = new THREE.MeshStandardMaterial({
+            color: getVoxelColor(x, y, z),
+            roughness: state.colorMode === 'alloy' ? 0.32 : 0.45,
+            metalness: state.colorMode === 'alloy' ? 0.72 : 0.15,
+          });
+          const mesh = new THREE.Mesh(boxGeo, mat);
+          mesh.position.set(x - half + 0.5, y - half + 0.5, z - half + 0.5);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          voxelGroup.add(mesh);
+
+          if (state.showEdges) {
+            const lines = new THREE.LineSegments(edgeGeo, edgeMat);
+            lines.position.copy(mesh.position);
+            voxelGroup.add(lines);
+          }
+        });
+      }
+
+      // =========================================================================
+      // 6. XUẤT FILE STL (ASCII)
+      // =========================================================================
+      function exportSTL() {
+        if (state.voxels.size === 0) {
+          showToast('Mô hình 3D đang trống, không thể xuất STL.');
+          return;
+        }
+
+        const n = state.size;
+        const half = n / 2;
+        const lines = ['solid cad_voxel_model'];
+
+        const faces = [
+          { n: [0, 0, 1], v: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
+          { n: [0, 0, -1], v: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
+          { n: [1, 0, 0], v: [[0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5]] },
+          { n: [-1, 0, 0], v: [[-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5]] },
+          { n: [0, 1, 0], v: [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5]] },
+          { n: [0, -1, 0], v: [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5]] },
+        ];
+
+        state.voxels.forEach((key) => {
+          const [x, y, z] = key.split(',').map(Number);
+          const cx = x - half + 0.5;
+          const cy = y - half + 0.5;
+          const cz = z - half + 0.5;
+
+          faces.forEach((f) => {
+            // Bỏ mặt nội bộ giữa 2 voxel liền kề
+            const adjKey = `${x + f.n[0]},${y + f.n[1]},${z + f.n[2]}`;
+            if (state.voxels.has(adjKey)) return;
+
+            const p = f.v.map((d) => [cx + d[0], cy + d[1], cz + d[2]]);
+            const writeTri = (a, b, c) => {
+              lines.push(`  facet normal ${f.n[0]} ${f.n[1]} ${f.n[2]}`);
+              lines.push('    outer loop');
+              lines.push(`      vertex ${a[0].toFixed(4)} ${a[1].toFixed(4)} ${a[2].toFixed(4)}`);
+              lines.push(`      vertex ${b[0].toFixed(4)} ${b[1].toFixed(4)} ${b[2].toFixed(4)}`);
+              lines.push(`      vertex ${c[0].toFixed(4)} ${c[1].toFixed(4)} ${c[2].toFixed(4)}`);
+              lines.push('    endloop');
+              lines.push('  endfacet');
+            };
+            writeTri(p[0], p[1], p[2]);
+            writeTri(p[0], p[2], p[3]);
+          });
+        });
+
+        lines.push('endsolid cad_voxel_model');
+        const blob = new Blob([lines.join('\n')], { type: 'application/sla' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `mo-hinh-3d-${n}x${n}x${n}.stl`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Đã xuất file STL thành công.');
+      }
+
+      // =========================================================================
+      // 7. MODAL ĐỐI CHIẾU 3 HÌNH CHIẾU
+      // =========================================================================
+      function drawVerifyGrid(canvasId, extracted, expectedOrNull) {
+        const canvas = document.getElementById(canvasId);
+        const ctx = canvas.getContext('2d');
+        const size = 190;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const n = state.size;
+        const cell = (size - 16) / n;
+        ctx.clearRect(0, 0, size, size);
+
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            const rx = 8 + c * cell;
+            const ry = 8 + (n - 1 - r) * cell;
+            const ext = extracted[r][c];
+            const exp = expectedOrNull ? expectedOrNull[r][c] : ext;
+
+            if (ext) {
+              ctx.fillStyle = '#0ea5e9';
+              ctx.fillRect(rx + 1, ry + 1, cell - 2, cell - 2);
+            } else if (exp) {
+              ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+              ctx.fillRect(rx + 1, ry + 1, cell - 2, cell - 2);
+            }
+
+            ctx.strokeStyle = state.dark ? 'rgba(148,163,184,0.25)' : 'rgba(100,116,139,0.35)';
+            ctx.strokeRect(rx, ry, cell, cell);
+          }
+        }
+      }
+
+      function openVerifyModal() {
+        const { front, top, side } = extractProjectionsFromVoxels(state.voxels, state.size);
+        drawVerifyGrid('verify-front', front, state.front);
+        drawVerifyGrid('verify-top', top, state.mode === 'FB' ? state.second : null);
+        drawVerifyGrid('verify-side', side, state.mode === 'FS' ? state.second : null);
+
+        const modal = document.getElementById('modal-verify');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeVerifyModal() {
+        const modal = document.getElementById('modal-verify');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      // =========================================================================
+      // 8. ĐIỀU PHỐI UI & SỰ KIỆN
+      // =========================================================================
+      function showToast(message) {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        el.className = 'px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium shadow-lg transition-opacity duration-300';
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 2200);
+      }
+
+      function updateModeUI() {
+        const isFB = state.mode === 'FB';
+        document.getElementById('mode-fb').className = isFB
+          ? 'mode-btn px-2.5 py-1 text-xs font-medium rounded-md bg-white dark:bg-slate-700 text-sky-700 dark:text-sky-300 shadow-sm transition'
+          : 'mode-btn px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition';
+        document.getElementById('mode-fs').className = !isFB
+          ? 'mode-btn px-2.5 py-1 text-xs font-medium rounded-md bg-white dark:bg-slate-700 text-sky-700 dark:text-sky-300 shadow-sm transition'
+          : 'mode-btn px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition';
+
+        document.getElementById('second-view-badge').textContent = isFB ? 'TOP' : 'SIDE';
+        document.getElementById('second-view-title').textContent = isFB ? 'Hình chiếu bằng' : 'Hình chiếu cạnh';
+        document.getElementById('second-view-axes').innerHTML = isFB
+          ? 'Ngang: <strong class="text-rose-500">X</strong> · Dọc: <strong class="text-sky-500">Z</strong>'
+          : 'Ngang: <strong class="text-sky-500">Z</strong> · Dọc: <strong class="text-emerald-500">Y</strong>';
+      }
+
+      function updateStats() {
+        const count = state.voxels.size;
+        const totalCells = Math.pow(state.size, 3);
+        const pct = ((count / totalCells) * 100).toFixed(1);
+        document.getElementById('stat-voxels').textContent = String(count);
+        document.getElementById('stat-coverage').textContent = `${pct}%`;
+        document.getElementById('voxel-badge').textContent = `${count} khối`;
+        analyzeAmbiguity();
+      }
+
+      function reconstructAndRender() {
+        reconstructVoxels();
+        frontCanvas.render();
+        secondCanvas.render();
+        updateStats();
+        rebuildVoxelMesh();
+      }
+
+      // Gắn sự kiện điều khiển
+      document.querySelectorAll('.mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.mode = btn.dataset.mode;
+          updateModeUI();
+          reconstructAndRender();
+        });
+      });
+
+      document.getElementById('grid-size').addEventListener('change', (e) => {
+        state.size = Number(e.target.value);
+        state.front = createGrid(state.size, false);
+        state.second = createGrid(state.size, false);
+        resizeThree();
+        resetCameraView();
+        applyPreset('L');
+      });
+
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+      });
+
+      document.getElementById('btn-clear').addEventListener('click', () => {
+        state.front = createGrid(state.size, false);
+        state.second = createGrid(state.size, false);
+        reconstructAndRender();
+        showToast('Đã xóa toàn bộ lưới.');
+      });
+
+      document.getElementById('btn-invert').addEventListener('click', () => {
+        const invert = (g) => g.map((row) => row.map((v) => !v));
+        state.front = invert(state.front);
+        state.second = invert(state.second);
+        reconstructAndRender();
+        showToast('Đã đảo chiều 2 hình chiếu.');
+      });
+
+      document.getElementById('btn-camera-mode').addEventListener('click', () => {
+        state.cameraMode = state.cameraMode === 'ortho' ? 'persp' : 'ortho';
+        const prevPos = activeCamera.position.clone();
+        activeCamera = state.cameraMode === 'ortho' ? orthoCamera : perspCamera;
+        activeCamera.position.copy(prevPos);
+        controls.object = activeCamera;
+        controls.update();
+
+        document.getElementById('camera-mode-label').textContent =
+          state.cameraMode === 'ortho' ? 'Trục đo (Ortho)' : 'Phối cảnh (Persp)';
+        showToast(state.cameraMode === 'ortho' ? 'Chế độ camera Trục đo.' : 'Chế độ camera Phối cảnh.');
+      });
+
+      document.getElementById('btn-edges').addEventListener('click', (e) => {
+        state.showEdges = !state.showEdges;
+        e.currentTarget.textContent = `Lưới cạnh: ${state.showEdges ? 'Bật' : 'Tắt'}`;
+        rebuildVoxelMesh();
+      });
+
+      document.getElementById('color-mode').addEventListener('change', (e) => {
+        state.colorMode = e.target.value;
+        rebuildVoxelMesh();
+      });
+
+      document.getElementById('btn-reset-cam').addEventListener('click', resetCameraView);
+      document.getElementById('btn-export-stl').addEventListener('click', exportSTL);
+      document.getElementById('btn-verify-views').addEventListener('click', openVerifyModal);
+      document.getElementById('btn-close-modal').addEventListener('click', closeVerifyModal);
+      document.getElementById('btn-close-modal-footer').addEventListener('click', closeVerifyModal);
+
+      document.getElementById('btn-theme').addEventListener('click', () => {
+        state.dark = !state.dark;
+        document.documentElement.classList.toggle('dark', state.dark);
+        updateSceneTheme();
+        frontCanvas.render();
+        secondCanvas.render();
+        rebuildVoxelMesh();
+      });
+
+      // =========================================================================
+      // 9. NHẬN DẠNG ẢNH CHỤP ĐIỆN THOẠI (ORIENTATION, HOMOGRAPHY, CV, GRID)
+      // =========================================================================
+      const photoState = {
+        target: 'front', // 'front' | 'second'
+        sourceCanvas: null, // Ảnh đã chuẩn hóa hướng & thu gọn
+        corners: [
+          { x: 0.08, y: 0.08 }, // TL
+          { x: 0.92, y: 0.08 }, // TR
+          { x: 0.92, y: 0.92 }, // BR
+          { x: 0.08, y: 0.92 }, // BL
+        ],
+        draggingCorner: -1,
+        threshold: 128,
+        fillRatio: 0.4,
+        shadowRadius: 12,
+        useOtsu: true,
+        invert: false,
+        edgeMode: false,
+        morph: true,
+        quantizedGrid: [],
+      };
+
+      const cameraInput = document.getElementById('photo-input-camera');
+      const galleryInput = document.getElementById('photo-input-gallery');
+      const photoModal = document.getElementById('modal-photo');
+      const warpCanvas = document.getElementById('photo-warp-canvas');
+      const previewWarpedCanvas = document.getElementById('photo-preview-warped');
+      const previewBinaryCanvas = document.getElementById('photo-preview-binary');
+      const previewGridCanvas = document.getElementById('photo-preview-grid');
+
+      // Chuẩn hóa hướng EXIF & thu gọn ảnh lớn để xử lý mượt trên di động
+      async function loadNormalizedImage(file) {
+        const maxDim = 1200;
+        let bitmap = null;
+
+        if (typeof createImageBitmap === 'function') {
+          try {
+            bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+          } catch (_) {
+            bitmap = null;
+          }
+        }
+
+        let w, h, drawSource;
+        if (bitmap) {
+          w = bitmap.width;
+          h = bitmap.height;
+          drawSource = bitmap;
+        } else {
+          const img = await new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const el = new Image();
+            el.onload = () => {
+              URL.revokeObjectURL(url);
+              resolve(el);
+            };
+            el.onerror = (err) => {
+              URL.revokeObjectURL(url);
+              reject(err);
+            };
+            el.src = url;
+          });
+          w = img.naturalWidth || img.width;
+          h = img.naturalHeight || img.height;
+          drawSource = img;
+        }
+
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const out = document.createElement('canvas');
+        out.width = Math.max(1, Math.round(w * scale));
+        out.height = Math.max(1, Math.round(h * scale));
+        const ctx = out.getContext('2d');
+        ctx.drawImage(drawSource, 0, 0, out.width, out.height);
+        if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+        return out;
+      }
+
+      // Giải hệ phương trình tuyến tính 8x8 (Gaussian elimination) cho Homography
+      function solveLinearSystem8x8(A, b) {
+        const n = 8;
+        const M = A.map((row, i) => [...row, b[i]]);
+        for (let col = 0; col < n; col++) {
+          let pivot = col;
+          for (let r = col + 1; r < n; r++) {
+            if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
+          }
+          [M[col], M[pivot]] = [M[pivot], M[col]];
+          const div = M[col][col] || 1e-9;
+          for (let c = col; c <= n; c++) M[col][c] /= div;
+          for (let r = 0; r < n; r++) {
+            if (r === col) continue;
+            const factor = M[r][col];
+            for (let c = col; c <= n; c++) M[r][c] -= factor * M[col][c];
+          }
+        }
+        return M.map((row) => row[n]);
+      }
+
+      // Tính ma trận Homography ánh xạ từ ảnh vuông đích [0..1]^2 -> tứ giác nguồn trên ảnh gốc
+      function computeHomography(dstPts, srcPts) {
+        const A = [];
+        const b = [];
+        for (let i = 0; i < 4; i++) {
+          const u = dstPts[i].x;
+          const v = dstPts[i].y;
+          const x = srcPts[i].x;
+          const y = srcPts[i].y;
+          A.push([u, v, 1, 0, 0, 0, -x * u, -x * v]);
+          b.push(x);
+          A.push([0, 0, 0, u, v, 1, -y * u, -y * v]);
+          b.push(y);
+        }
+        const h = solveLinearSystem8x8(A, b);
+        return [...h, 1];
+      }
+
+      // Warp ảnh theo 4 góc bằng bilinear sampling
+      function warpPerspectiveCanvas(srcCanvas, cornersNorm, outSize = 360) {
+        const out = document.createElement('canvas');
+        out.width = outSize;
+        out.height = outSize;
+        if (!srcCanvas) return out;
+
+        const srcCtx = srcCanvas.getContext('2d');
+        const sw = srcCanvas.width;
+        const sh = srcCanvas.height;
+        const srcData = srcCtx.getImageData(0, 0, sw, sh).data;
+
+        const dstCtx = out.getContext('2d');
+        const dstImg = dstCtx.createImageData(outSize, outSize);
+        const dstData = dstImg.data;
+
+        const dstUnit = [
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+          { x: 1, y: 1 },
+          { x: 0, y: 1 },
+        ];
+        const srcPx = cornersNorm.map((p) => ({ x: p.x * (sw - 1), y: p.y * (sh - 1) }));
+        const H = computeHomography(dstUnit, srcPx);
+
+        for (let dy = 0; dy < outSize; dy++) {
+          const v = dy / (outSize - 1);
+          for (let dx = 0; dx < outSize; dx++) {
+            const u = dx / (outSize - 1);
+            const w = H[6] * u + H[7] * v + H[8];
+            const sx = (H[0] * u + H[1] * v + H[2]) / (w || 1);
+            const sy = (H[3] * u + H[4] * v + H[5]) / (w || 1);
+
+            const idx = (dy * outSize + dx) * 4;
+            if (sx < 0 || sx >= sw - 1 || sy < 0 || sy >= sh - 1) {
+              dstData[idx] = 241;
+              dstData[idx + 1] = 245;
+              dstData[idx + 2] = 249;
+              dstData[idx + 3] = 255;
+              continue;
+            }
+
+            const x0 = Math.floor(sx);
+            const y0 = Math.floor(sy);
+            const fx = sx - x0;
+            const fy = sy - y0;
+
+            for (let c = 0; c < 3; c++) {
+              const p00 = srcData[(y0 * sw + x0) * 4 + c];
+              const p10 = srcData[(y0 * sw + x0 + 1) * 4 + c];
+              const p01 = srcData[((y0 + 1) * sw + x0) * 4 + c];
+              const p11 = srcData[((y0 + 1) * sw + x0 + 1) * 4 + c];
+              const top = p00 + (p10 - p00) * fx;
+              const bot = p01 + (p11 - p01) * fx;
+              dstData[idx + c] = top + (bot - top) * fy;
+            }
+            dstData[idx + 3] = 255;
+          }
+        }
+
+        dstCtx.putImageData(dstImg, 0, 0);
+        return out;
+      }
+
+      // Tự động căn khung 4 góc dựa trên độ tương phản biên / vùng vẽ
+      function autoDetectCorners() {
+        if (!photoState.sourceCanvas) return;
+        const w = photoState.sourceCanvas.width;
+        const h = photoState.sourceCanvas.height;
+        const ctx = photoState.sourceCanvas.getContext('2d');
+        const data = ctx.getImageData(0, 0, w, h).data;
+
+        const gray = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+        }
+
+        // Tính gradient đơn giản để tìm bounding box của tờ giấy/bản vẽ
+        let minX = w, maxX = 0, minY = h, maxY = 0, hits = 0;
+        const step = 2;
+        for (let y = 1; y < h - 1; y += step) {
+          for (let x = 1; x < w - 1; x += step) {
+            const gx = Math.abs(gray[y * w + x + 1] - gray[y * w + x - 1]);
+            const gy = Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
+            if (gx + gy > 65) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              hits++;
+            }
+          }
+        }
+
+        if (hits > 100 && maxX - minX > w * 0.25 && maxY - minY > h * 0.25) {
+          const padX = (maxX - minX) * 0.03;
+          const padY = (maxY - minY) * 0.03;
+          const x0 = Math.max(0.02, (minX - padX) / w);
+          const y0 = Math.max(0.02, (minY - padY) / h);
+          const x1 = Math.min(0.98, (maxX + padX) / w);
+          const y1 = Math.min(0.98, (maxY + padY) / h);
+          photoState.corners = [
+            { x: x0, y: y0 },
+            { x: x1, y: y0 },
+            { x: x1, y: y1 },
+            { x: x0, y: y1 },
+          ];
+        } else {
+          photoState.corners = [
+            { x: 0.08, y: 0.08 },
+            { x: 0.92, y: 0.08 },
+            { x: 0.92, y: 0.92 },
+            { x: 0.08, y: 0.92 },
+          ];
+        }
+
+        runPhotoPipeline();
+        showToast('Đã tự động căn khung 4 góc.');
+      }
+
+      // Box blur 1D/2D cho bù bóng/flash
+      function boxBlurGray(gray, w, h, radius) {
+        if (radius <= 0) return gray.slice();
+        const tmp = new Float32Array(w * h);
+        const out = new Float32Array(w * h);
+        const win = radius * 2 + 1;
+
+        for (let y = 0; y < h; y++) {
+          let sum = 0;
+          for (let x = -radius; x <= radius; x++) {
+            const cx = Math.min(w - 1, Math.max(0, x));
+            sum += gray[y * w + cx];
+          }
+          for (let x = 0; x < w; x++) {
+            tmp[y * w + x] = sum / win;
+            const addX = Math.min(w - 1, x + radius + 1);
+            const remX = Math.max(0, x - radius);
+            sum += gray[y * w + addX] - gray[y * w + remX];
+          }
+        }
+
+        for (let x = 0; x < w; x++) {
+          let sum = 0;
+          for (let y = -radius; y <= radius; y++) {
+            const cy = Math.min(h - 1, Math.max(0, y));
+            sum += tmp[cy * w + x];
+          }
+          for (let y = 0; y < h; y++) {
+            out[y * w + x] = sum / win;
+            const addY = Math.min(h - 1, y + radius + 1);
+            const remY = Math.max(0, y - radius);
+            sum += tmp[addY * w + x] - tmp[remY * w + x];
+          }
+        }
+        return out;
+      }
+
+      // Ngưỡng tự động Otsu trên mảng [0..255]
+      function computeOtsuThreshold(values) {
+        const hist = new Int32Array(256);
+        for (let i = 0; i < values.length; i++) {
+          const v = Math.min(255, Math.max(0, Math.round(values[i])));
+          hist[v]++;
+        }
+        const total = values.length;
+        let sum = 0;
+        for (let i = 0; i < 256; i++) sum += i * hist[i];
+
+        let sumB = 0, wB = 0, maxVar = -1, bestT = 128;
+        for (let t = 0; t < 256; t++) {
+          wB += hist[t];
+          if (wB === 0) continue;
+          const wF = total - wB;
+          if (wF === 0) break;
+          sumB += t * hist[t];
+          const mB = sumB / wB;
+          const mF = (sum - sumB) / wF;
+          const betweenVar = wB * wF * (mB - mF) * (mB - mF);
+          if (betweenVar > maxVar) {
+            maxVar = betweenVar;
+            bestT = t;
+          }
+        }
+        return bestT;
+      }
+
+      // Phép toán hình thái học: dilate & erode
+      function morphOp(bin, w, h, isDilate) {
+        const out = new Uint8Array(w * h);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            let match = isDilate ? 0 : 1;
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = y + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = x + dx;
+                if (nx < 0 || nx >= w) continue;
+                const val = bin[ny * w + nx];
+                if (isDilate && val) { match = 1; break; }
+                if (!isDilate && !val) { match = 0; break; }
+              }
+              if (isDilate && match) break;
+              if (!isDilate && !match) break;
+            }
+            out[y * w + x] = match;
+          }
+        }
+        return out;
+      }
+
+      function renderWarpOverlay() {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = warpCanvas.getBoundingClientRect();
+        const w = Math.max(1, Math.floor(rect.width));
+        const h = Math.max(1, Math.floor(rect.height));
+        warpCanvas.width = w * dpr;
+        warpCanvas.height = h * dpr;
+        const ctx = warpCanvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        if (!photoState.sourceCanvas) return;
+        const src = photoState.sourceCanvas;
+        const scale = Math.min(w / src.width, h / src.height);
+        const dw = src.width * scale;
+        const dh = src.height * scale;
+        const ox = (w - dw) / 2;
+        const oy = (h - dh) / 2;
+
+        ctx.drawImage(src, ox, oy, dw, dh);
+
+        const pts = photoState.corners.map((p) => ({ x: ox + p.x * dw, y: oy + p.y * dh }));
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        ctx.stroke();
+
+        const labels = ['TL', 'TR', 'BR', 'BL'];
+        pts.forEach((p, idx) => {
+          ctx.fillStyle = '#0284c7';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(labels[idx], p.x, p.y);
+        });
+      }
+
+      function renderBinaryAndGridPreviews(bin, sizePx, n) {
+        // Binary preview
+        const bCtx = previewBinaryCanvas.getContext('2d');
+        previewBinaryCanvas.width = sizePx;
+        previewBinaryCanvas.height = sizePx;
+        const bImg = bCtx.createImageData(sizePx, sizePx);
+        for (let i = 0; i < bin.length; i++) {
+          const on = bin[i] === 1;
+          bImg.data[i * 4] = on ? 14 : 15;
+          bImg.data[i * 4 + 1] = on ? 165 : 23;
+          bImg.data[i * 4 + 2] = on ? 233 : 42;
+          bImg.data[i * 4 + 3] = 255;
+        }
+        bCtx.putImageData(bImg, 0, 0);
+
+        // Quantized N x N grid preview (row 0 = đáy)
+        const dpr = window.devicePixelRatio || 1;
+        const rect = previewGridCanvas.getBoundingClientRect();
+        const gw = Math.max(120, Math.floor(rect.width || sizePx));
+        previewGridCanvas.width = gw * dpr;
+        previewGridCanvas.height = gw * dpr;
+        const gCtx = previewGridCanvas.getContext('2d');
+        gCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const cell = gw / n;
+        gCtx.clearRect(0, 0, gw, gw);
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            const rx = c * cell;
+            const ry = (n - 1 - r) * cell;
+            const active = photoState.quantizedGrid[r] && photoState.quantizedGrid[r][c];
+            gCtx.fillStyle = active ? '#0ea5e9' : (state.dark ? '#0f172a' : '#f8fafc');
+            gCtx.fillRect(rx + 1, ry + 1, cell - 2, cell - 2);
+            gCtx.strokeStyle = 'rgba(148,163,184,0.45)';
+            gCtx.strokeRect(rx, ry, cell, cell);
+          }
+        }
+      }
+
+      function runPhotoPipeline() {
+        renderWarpOverlay();
+        if (!photoState.sourceCanvas) return;
+
+        const sizePx = 280;
+        const warped = warpPerspectiveCanvas(photoState.sourceCanvas, photoState.corners, sizePx);
+
+        // Vẽ ảnh đã nắn phẳng
+        const wCtx = previewWarpedCanvas.getContext('2d');
+        previewWarpedCanvas.width = sizePx;
+        previewWarpedCanvas.height = sizePx;
+        wCtx.drawImage(warped, 0, 0);
+
+        // Grayscale + contrast stretch + bù bóng/flash
+        const imgData = warped.getContext('2d').getImageData(0, 0, sizePx, sizePx).data;
+        const gray = new Float32Array(sizePx * sizePx);
+        let minV = 255, maxV = 0;
+        for (let i = 0; i < sizePx * sizePx; i++) {
+          const g = 0.299 * imgData[i * 4] + 0.587 * imgData[i * 4 + 1] + 0.114 * imgData[i * 4 + 2];
+          gray[i] = g;
+          if (g < minV) minV = g;
+          if (g > maxV) maxV = g;
+        }
+        const span = Math.max(1, maxV - minV);
+        for (let i = 0; i < gray.length; i++) {
+          gray[i] = ((gray[i] - minV) / span) * 255;
+        }
+
+        let proc = gray;
+        if (photoState.shadowRadius > 0) {
+          const bg = boxBlurGray(gray, sizePx, sizePx, photoState.shadowRadius);
+          proc = new Float32Array(sizePx * sizePx);
+          for (let i = 0; i < gray.length; i++) {
+            proc[i] = Math.min(255, Math.max(0, 128 + (gray[i] - bg[i]) * 1.4));
+          }
+        }
+
+        if (photoState.edgeMode) {
+          const edge = new Float32Array(sizePx * sizePx);
+          for (let y = 1; y < sizePx - 1; y++) {
+            for (let x = 1; x < sizePx - 1; x++) {
+              const gx = Math.abs(proc[y * sizePx + x + 1] - proc[y * sizePx + x - 1]);
+              const gy = Math.abs(proc[(y + 1) * sizePx + x] - proc[(y - 1) * sizePx + x]);
+              edge[y * sizePx + x] = Math.min(255, (gx + gy) * 1.3);
+            }
+          }
+          proc = edge;
+        }
+
+        const effectiveT = photoState.useOtsu ? computeOtsuThreshold(proc) : photoState.threshold;
+        document.getElementById('photo-threshold-val').textContent = String(Math.round(effectiveT));
+
+        let bin = new Uint8Array(sizePx * sizePx);
+        for (let i = 0; i < proc.length; i++) {
+          let on = photoState.edgeMode ? (proc[i] >= effectiveT) : (proc[i] < effectiveT);
+          if (photoState.invert) on = !on;
+          bin[i] = on ? 1 : 0;
+        }
+
+        if (photoState.morph) {
+          // Closing (dilate -> erode) rồi Opening (erode -> dilate)
+          bin = morphOp(morphOp(bin, sizePx, sizePx, true), sizePx, sizePx, false);
+          bin = morphOp(morphOp(bin, sizePx, sizePx, false), sizePx, sizePx, true);
+        }
+
+        // Lượng tử hóa vào lưới N x N
+        const n = state.size;
+        const grid = createGrid(n, false);
+        const cellPx = sizePx / n;
+        let activeCells = 0;
+
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            const x0 = Math.floor(c * cellPx);
+            const x1 = Math.ceil((c + 1) * cellPx);
+            const y0 = Math.floor((n - 1 - r) * cellPx);
+            const y1 = Math.ceil((n - r) * cellPx);
+            let sum = 0, total = 0;
+            for (let y = y0; y < y1; y++) {
+              for (let x = x0; x < x1; x++) {
+                sum += bin[y * sizePx + x];
+                total++;
+              }
+            }
+            const ratio = total > 0 ? sum / total : 0;
+            if (ratio >= photoState.fillRatio) {
+              grid[r][c] = true;
+              activeCells++;
+            }
+          }
+        }
+
+        photoState.quantizedGrid = grid;
+        renderBinaryAndGridPreviews(bin, sizePx, n);
+        document.getElementById('photo-status-text').textContent =
+          `Ngưỡng ${Math.round(effectiveT)} · Đã nhận dạng ${activeCells}/${n * n} ô`;
+      }
+
+      // Kéo 4 góc trên warpCanvas (chuột + cảm ứng)
+      function getWarpPointerNorm(e) {
+        const rect = warpCanvas.getBoundingClientRect();
+        const src = photoState.sourceCanvas;
+        if (!src) return { x: 0.5, y: 0.5 };
+        const scale = Math.min(rect.width / src.width, rect.height / src.height);
+        const dw = src.width * scale;
+        const dh = src.height * scale;
+        const ox = (rect.width - dw) / 2;
+        const oy = (rect.height - dh) / 2;
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+          x: Math.min(1, Math.max(0, (clientX - rect.left - ox) / dw)),
+          y: Math.min(1, Math.max(0, (clientY - rect.top - oy) / dh)),
+        };
+      }
+
+      function onWarpStart(e) {
+        if (!photoState.sourceCanvas) return;
+        const pt = getWarpPointerNorm(e);
+        let bestIdx = -1, bestDist = 0.09;
+        photoState.corners.forEach((c, i) => {
+          const d = Math.hypot(c.x - pt.x, c.y - pt.y);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        });
+        photoState.draggingCorner = bestIdx;
+      }
+
+      function onWarpMove(e) {
+        if (photoState.draggingCorner < 0) return;
+        if (e.cancelable) e.preventDefault();
+        const pt = getWarpPointerNorm(e);
+        photoState.corners[photoState.draggingCorner] = pt;
+        renderWarpOverlay();
+      }
+
+      function onWarpEnd() {
+        if (photoState.draggingCorner >= 0) {
+          photoState.draggingCorner = -1;
+          runPhotoPipeline();
+        }
+      }
+
+      warpCanvas.addEventListener('mousedown', onWarpStart);
+      window.addEventListener('mousemove', onWarpMove);
+      window.addEventListener('mouseup', onWarpEnd);
+      warpCanvas.addEventListener('touchstart', onWarpStart, { passive: false });
+      window.addEventListener('touchmove', onWarpMove, { passive: false });
+      window.addEventListener('touchend', onWarpEnd);
+
+      // Chạm/click sửa nhanh ô trên lưới preview
+      previewGridCanvas.addEventListener('click', (e) => {
+        const rect = previewGridCanvas.getBoundingClientRect();
+        const n = state.size;
+        const col = Math.floor(((e.clientX - rect.left) / rect.width) * n);
+        const row = n - 1 - Math.floor(((e.clientY - rect.top) / rect.height) * n);
+        if (row >= 0 && row < n && col >= 0 && col < n) {
+          photoState.quantizedGrid[row][col] = !photoState.quantizedGrid[row][col];
+          const dummyBin = new Uint8Array(280 * 280);
+          renderBinaryAndGridPreviews(dummyBin, 280, n);
+        }
+      });
+
+      // Mở modal & nạp ảnh
+      function openPhotoModal(target) {
+        photoState.target = target;
+        const label = target === 'front'
+          ? 'Hình chiếu đứng (FRONT)'
+          : (state.mode === 'FB' ? 'Hình chiếu bằng (TOP)' : 'Hình chiếu cạnh (SIDE)');
+        document.getElementById('photo-modal-title').textContent = `Nhận Dạng Ảnh — ${label}`;
+        photoModal.classList.remove('hidden');
+        photoModal.classList.add('flex');
+        setTimeout(() => runPhotoPipeline(), 30);
+      }
+
+      function closePhotoModal() {
+        photoModal.classList.add('hidden');
+        photoModal.classList.remove('flex');
+      }
+
+      document.querySelectorAll('.photo-trigger').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          photoState.target = btn.dataset.photoTarget;
+          if (btn.dataset.capture === 'camera') {
+            cameraInput.click();
+          } else {
+            galleryInput.click();
+          }
+        });
+      });
+
+      async function handleFileSelected(e) {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+          showToast('Đang chuẩn hóa & xử lý ảnh...');
+          photoState.sourceCanvas = await loadNormalizedImage(file);
+          openPhotoModal(photoState.target);
+          autoDetectCorners();
+        } catch (_) {
+          showToast('Không thể đọc ảnh đã chọn.');
+        }
+      }
+
+      cameraInput.addEventListener('change', handleFileSelected);
+      galleryInput.addEventListener('change', handleFileSelected);
+      document.getElementById('photo-btn-retake-cam').addEventListener('click', () => cameraInput.click());
+      document.getElementById('photo-btn-reupload').addEventListener('click', () => galleryInput.click());
+      document.getElementById('photo-btn-auto-corners').addEventListener('click', autoDetectCorners);
+      document.getElementById('btn-close-photo-modal').addEventListener('click', closePhotoModal);
+      document.getElementById('photo-btn-cancel').addEventListener('click', closePhotoModal);
+
+      document.getElementById('photo-threshold').addEventListener('input', (e) => {
+        photoState.threshold = Number(e.target.value);
+        document.getElementById('photo-threshold-val').textContent = String(photoState.threshold);
+        document.getElementById('photo-otsu').checked = false;
+        photoState.useOtsu = false;
+        runPhotoPipeline();
+      });
+
+      document.getElementById('photo-fill-ratio').addEventListener('input', (e) => {
+        photoState.fillRatio = Number(e.target.value) / 100;
+        document.getElementById('photo-fill-ratio-val').textContent = `${e.target.value}%`;
+        runPhotoPipeline();
+      });
+
+      document.getElementById('photo-shadow-radius').addEventListener('input', (e) => {
+        photoState.shadowRadius = Number(e.target.value);
+        document.getElementById('photo-shadow-radius-val').textContent = `${e.target.value}px`;
+        runPhotoPipeline();
+      });
+
+      document.getElementById('photo-otsu').addEventListener('change', (e) => {
+        photoState.useOtsu = e.target.checked;
+        runPhotoPipeline();
+      });
+
+      document.getElementById('photo-invert').addEventListener('change', (e) => {
+        photoState.invert = e.target.checked;
+        runPhotoPipeline();
+      });
+
+      document.getElementById('photo-edge-mode').addEventListener('change', (e) => {
+        photoState.edgeMode = e.target.checked;
+        runPhotoPipeline();
+      });
+
+      document.getElementById('photo-morph').addEventListener('change', (e) => {
+        photoState.morph = e.target.checked;
+        runPhotoPipeline();
+      });
+
+      document.getElementById('photo-btn-apply').addEventListener('click', () => {
+        if (!photoState.quantizedGrid.length) return;
+        const n = state.size;
+        const copy = createGrid(n, false);
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            copy[r][c] = Boolean(photoState.quantizedGrid[r] && photoState.quantizedGrid[r][c]);
+          }
+        }
+        if (photoState.target === 'front') {
+          state.front = copy;
+        } else {
+          state.second = copy;
+        }
+        closePhotoModal();
+        reconstructAndRender();
+        showToast('Đã áp dụng lưới nhận dạng vào hình chiếu.');
+      });
+
+      window.addEventListener('resize', () => {
+        resizeThree();
+        if (!photoModal.classList.contains('hidden')) {
+          runPhotoPipeline();
+        }
+      });
+
+      // Vòng lặp render 3D
+      function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, activeCamera);
+      }
+
+      // Khởi tạo ban đầu
+      updateSceneTheme();
+      updateModeUI();
+      resizeThree();
+      resetCameraView();
+      frontCanvas.resizeCanvas();
+      secondCanvas.resizeCanvas();
+      applyPreset('L');
+      animate();
+    })();
+  </script>
+</body>
+</html>
